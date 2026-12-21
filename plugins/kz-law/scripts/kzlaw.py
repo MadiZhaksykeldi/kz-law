@@ -41,13 +41,15 @@ USER_AGENT = "Mozilla/5.0 (kz-law)"
 RETRY_PAUSES_SECONDS = (30, 60, 120)
 FRESH_DAYS = 7
 MAXIMUM_FIND_RESULTS = 30
+MAXIMUM_FIND_RESULTS_PER_ACT = 5
 MAXIMUM_PARAGRAPH_CHARACTERS = 700
 
 ACT_CODE = re.compile(r"^[A-Z][0-9]{9,10}_?$")
 BLOCK_END = re.compile(r"(?i)<\s*(br\s*/?|/p|/h[1-6]|/td|/tr|/li|/div|/table|/article)\s*>")
 BLOCK_START = re.compile(r"(?i)<\s*(p|h[1-6]|td|tr|li|div|table)(\s[^>]*)?>")
 STRUCTURE_HEADING = re.compile(r"^(Глава|ГЛАВА|Раздел|РАЗДЕЛ|Параграф|ПАРАГРАФ|Подраздел) ")
-ARTICLE_HEADING = re.compile(r"(?m)^Статья (\d+(?:-\d+)*)\. ")
+ARTICLE_HEADING = re.compile(r"(?m)^Статья (\d+(?:-\d+)*)\.(?: |$)")
+BARE_STRUCTURE = re.compile(r"^(?:Глава|ГЛАВА|Раздел|РАЗДЕЛ|Параграф|ПАРАГРАФ|Подраздел) [IVXLC\d]+(?:-\d+)?\.?$")
 POINT_START = re.compile(r"(?m)^(\d+(?:-\d+)*)\. ")
 GLUED_HEADINGS = re.compile(r"^(?P<structure>(?:Глава|ГЛАВА|Раздел|РАЗДЕЛ|Параграф|ПАРАГРАФ) .*?)\s+(?P<article>Статья \d+(?:-\d+)*\. .*)$")
 FOOTNOTE_PREFIXES = ("Сноска", "Примечание ИЗПИ", "Примечание РЦПИ")
@@ -69,6 +71,8 @@ def normalize_line(line: str) -> list:
     # Опечатки источника: латинская «C» в «Статья», «Статья 1.Текст», «Статья 2 Текст».
     line = re.sub(r"^[CС][тt][аa]тья (?=\d)", "Статья ", line)
     line = re.sub(r"^Статья (\d+(?:-\d+)*)(?:\.\s*|\s+)(?=[А-ЯЁA-Z«\"(])", r"Статья \1. ", line)
+    # Статья без заголовка, как в Конституции: «Статья 1».
+    line = re.sub(r"^Статья (\d+(?:-\d+)*)\.?$", r"Статья \1.", line)
     # Заголовок главы и статьи в одной строке: «Глава 4. Сделки Статья 147. Понятие сделки».
     glued = GLUED_HEADINGS.match(line)
     if glued:
@@ -86,8 +90,14 @@ def page_to_text(page: str) -> str:
     lines = []
     for raw_line in fragment.split("\n"):
         line = re.sub(r"[ \t\r]+", " ", raw_line).strip()
-        if line:
-            lines.extend(normalize_line(line))
+        if not line:
+            continue
+        for part in normalize_line(line):
+            # «Раздел II» и его название отдельной строкой: склеить в один заголовок.
+            if lines and BARE_STRUCTURE.match(lines[-1]) and not part.startswith("Статья "):
+                lines[-1] = f"{lines[-1].rstrip('.')}. {part}"
+            else:
+                lines.append(part)
     return "\n\n".join(lines) + "\n"
 
 
@@ -195,12 +205,15 @@ def date_key(value: str) -> tuple:
 
 
 def newer_redaction(fields: dict) -> str:
-    """Предупреждение, если в справочной системе есть редакция новее, чем в тексте; иначе пустая строка."""
+    """Предупреждение, если в справочной системе есть редакция новее, чем в тексте; иначе пустая строка.
+
+    same_as — дата той же редакции на зеркале, если зеркало и справочная система датируют её по-разному.
+    """
     if not FRESHNESS_PATH.exists():
         return ""
     for line in FRESHNESS_PATH.read_text(encoding="utf-8").splitlines()[1:]:
-        act_id, code, newest, checked_on, checked_with = (line.split("\t") + [""] * 5)[:5]
-        if code == fields.get("code") and date_key(newest) > date_key(fields.get("redaction", "")):
+        act_id, code, newest, checked_on, checked_with, same_as = (line.split("\t") + [""] * 6)[:6]
+        if code == fields.get("code") and date_key(same_as or newest) > date_key(fields.get("redaction", "")):
             return (f"ВНИМАНИЕ: в тексте редакция {fields.get('redaction', '—')}, а в {checked_with} на {checked_on} "
                     f"есть редакция от {newest}. Последних изменений в этом тексте нет: сверьте норму на adilet.zan.kz "
                     f"или в {checked_with}, прежде чем на неё опираться.")
@@ -390,24 +403,29 @@ def command_find(act: str, words: list) -> None:
     else:
         targets = [act]
     shown = 0
+    counts = {}
     stale = []
     for target in targets:
         _, fields, body = require_act(target)
         for label, paragraph in labelled_paragraphs(body):
             if paragraph.startswith(FOOTNOTE_PREFIXES) or not matches(paragraph, needles):
                 continue
-            if newer_redaction(fields) and target not in stale:
+            counts[target] = counts.get(target, 0) + 1
+            if counts[target] == 1 and newer_redaction(fields):
                 stale.append(target)
-            prefix = f"[{target} {label}]" if act == "--all" else f"[{label}]"
-            print(f"{prefix} {shorten(paragraph)}\n")
-            shown += 1
-            if shown >= MAXIMUM_FIND_RESULTS:
-                print("… показаны первые совпадения, уточните фразу или акт.")
-                print_stale(stale)
-                return
-    print_stale(stale)
-    if not shown:
+            # По всем актам — не больше нескольких абзацев с акта, чтобы первые кодексы не заняли всю выдачу.
+            if shown < MAXIMUM_FIND_RESULTS and (act != "--all" or counts[target] <= MAXIMUM_FIND_RESULTS_PER_ACT):
+                prefix = f"[{target} {label}]" if act == "--all" else f"[{label}]"
+                print(f"{prefix} {shorten(paragraph)}\n")
+                shown += 1
+    if not counts:
         print("Совпадений нет. Попробуйте другую форму слова (ищется подстрока: «микрокредит» найдёт и «микрокредита»).")
+    elif act == "--all":
+        print("Совпадений по актам: " + ", ".join(f"{t} {n}" for t, n in counts.items())
+              + (". Все совпадения в одном акте: find <акт> <фраза>." if shown < sum(counts.values()) else "."))
+    elif shown < sum(counts.values()):
+        print(f"… показаны первые {shown} из {sum(counts.values())} совпадений, уточните фразу.")
+    print_stale(stale)
 
 
 def print_stale(targets: list) -> None:

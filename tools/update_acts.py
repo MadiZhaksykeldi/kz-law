@@ -26,7 +26,7 @@ spec.loader.exec_module(kzlaw)
 
 
 def numbering_report(body: str) -> str:
-    numbers = {int(m.group(1)) for m in re.finditer(r"(?m)^Статья (\d+)\. ", body)}
+    numbers = {int(m.group(1)) for m in re.finditer(r"(?m)^Статья (\d+)\.(?: |$)", body)}
     if not numbers:
         points = len(re.findall(r"(?m)^\d+(?:-\d+)*\. ", body))
         return f"статей нет, пунктов {points}"
@@ -89,6 +89,16 @@ def main(arguments: list) -> None:
             print(f"{'':33} ! {line}")
 
 
+def same_as_dates() -> dict:
+    """Код акта -> дата редакции в prg.kz для актов, где зеркало датирует ту же редакцию иначе."""
+    dates = {}
+    for line in kzlaw.FRESHNESS_PATH.read_text(encoding="utf-8").splitlines()[1:]:
+        act_id, code, newest, checked_on, checked_with, same_as = (line.split("\t") + [""] * 6)[:6]
+        if same_as:
+            dates[code] = newest
+    return dates
+
+
 def readme_table() -> str:
     lines = ["| id | Акт | Редакция в тексте | Сверка с prg.kz |", "| --- | --- | --- | --- |"]
     for row in kzlaw.read_catalog():
@@ -99,6 +109,9 @@ def readme_table() -> str:
         warning = kzlaw.newer_redaction(fields)
         newest = re.search(r"редакция от (\d\d\.\d\d\.\d{4})", warning)
         check = f"есть новее: {newest.group(1)}" if newest else "совпадает"
+        dated_otherwise = same_as_dates().get(fields.get("code"))
+        if not newest and dated_otherwise:
+            check += f" (в prg.kz датирована {dated_otherwise})"
         lines.append(f"| `{row['id']}` | {row['title']} | {fields.get('redaction', '—')} | {check} |")
     missing = [row["id"] for row in kzlaw.read_catalog() if not (kzlaw.ACTS_DIRECTORY / f"{row['id']}.md").exists()]
     if missing:
