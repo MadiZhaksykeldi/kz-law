@@ -12,6 +12,10 @@
 
 <акт> — id из каталога (mfo, tax, koap…) или код adilet (Z1200000056).
 Добавьте --refresh к get, чтобы скачать заново. Кэш: ~/.cache/kz-law (или $KZ_LAW_CACHE).
+
+Скрипт работает и без структуры плагина: если рядом с ним лежит catalog.tsv, акты читаются
+из файлов *.md в той же папке, в том числе из сборных (несколько актов в одном файле).
+Так он запускается, например, в песочнице ChatGPT: python3 /mnt/data/kzlaw.py art mfo 3-2
 """
 import datetime
 import html
@@ -23,7 +27,9 @@ import time
 import urllib.error
 import urllib.request
 
-PACKAGE = pathlib.Path(__file__).resolve().parent.parent
+HERE = pathlib.Path(__file__).resolve().parent
+FLAT = (HERE / "catalog.tsv").exists()
+PACKAGE = HERE if FLAT else HERE.parent
 ACTS_DIRECTORY = PACKAGE / "acts"
 CATALOG_PATH = PACKAGE / "catalog.tsv"
 FRESHNESS_PATH = PACKAGE / "freshness.tsv"
@@ -201,25 +207,48 @@ def newer_redaction(fields: dict) -> str:
     return ""
 
 
-def act_path(act: str) -> "pathlib.Path | None":
-    catalog = read_catalog()
-    row = next((r for r in catalog if r["id"] == act or r["code"] == act.upper()), None)
+_FLAT_ACTS: dict = {}
+
+
+def flat_acts() -> dict:
+    """Акты из файлов *.md рядом со скриптом; в одном файле может лежать несколько актов подряд."""
+    if FLAT and not _FLAT_ACTS:
+        for path in sorted(HERE.glob("*.md")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            starts = [m.start() for m in re.finditer(r"(?m)^---\nid: ", text)]
+            for index, start in enumerate(starts):
+                chunk = text[start:starts[index + 1] if index + 1 < len(starts) else len(text)]
+                fields = dict(re.findall(r"(?m)^(\w+): (.*)$", chunk.split("---", 2)[1]))
+                _FLAT_ACTS[fields.get("id", "")] = chunk
+                _FLAT_ACTS[fields.get("code", "")] = chunk
+    return _FLAT_ACTS
+
+
+def act_source(act: str) -> tuple:
+    """(где лежит: «набор» или «кэш», текст акта с шапкой) или (None, None)."""
+    row = next((r for r in read_catalog() if r["id"] == act or r["code"] == act.upper()), None)
     code = row["code"] if row else act.upper()
     cached = CACHE_DIRECTORY / f"{code}.md"
     if cached.exists():
-        return cached
+        return "кэш", cached.read_text(encoding="utf-8")
     if row and (ACTS_DIRECTORY / f"{row['id']}.md").exists():
-        return ACTS_DIRECTORY / f"{row['id']}.md"
-    return None
+        return "набор", (ACTS_DIRECTORY / f"{row['id']}.md").read_text(encoding="utf-8")
+    bundled = flat_acts().get(row["id"] if row else code) or flat_acts().get(code)
+    if bundled:
+        return "набор", bundled
+    return None, None
+
+
+def text_fields(text: str) -> dict:
+    return dict(re.findall(r"(?m)^(\w+): (.*)$", text.split("---", 2)[1]))
 
 
 def require_act(act: str) -> tuple:
-    path = act_path(act)
-    if path is None:
+    where, text = act_source(act)
+    if text is None:
         hint = f"Скачайте: {sys.argv[0]} get {act}" if ACT_CODE.match(act.upper()) else f"Найдите id: {sys.argv[0]} catalog <слова>"
         sys.exit(f"Акта «{act}» нет ни в наборе, ни в кэше. {hint}")
-    text = path.read_text(encoding="utf-8")
-    return path, header_fields(path), text.split("---", 2)[2]
+    return where, text_fields(text), text.split("---", 2)[2]
 
 
 def word_stem(word: str) -> str:
@@ -296,10 +325,9 @@ def shorten(paragraph: str) -> str:
 def command_list() -> None:
     rows = read_catalog()
     for row in rows:
-        path = act_path(row["id"])
-        if path:
-            fields = header_fields(path)
-            where = "кэш" if path.parent == CACHE_DIRECTORY else "набор"
+        where, text = act_source(row["id"])
+        if text:
+            fields = text_fields(text)
             flag = " УТРАТИЛ СИЛУ" if fields.get("repealed") == "да" else ""
             flag += " ЕСТЬ НОВЕЕ" if newer_redaction(fields) else ""
             print(f"{row['id']:20} {row['code']:12} {row['title']}  [ред. {fields.get('redaction', '—')}; {where}]{flag}")
@@ -325,7 +353,7 @@ def command_catalog(words: list) -> None:
     if not hits:
         print("В каталоге не нашлось. Если знаете год и номер закона: get --law <год> <номер>.")
     for _, row in sorted(hits, key=lambda item: -item[0])[:15]:
-        bundled = "в наборе" if act_path(row["id"]) else "скачать: get " + row["code"]
+        bundled = "в наборе" if act_source(row["id"])[1] else "скачать: get " + row["code"]
         print(f"{row['id']:20} {row['code']:12} {row['title']}  [{bundled}]{'  ' + row['note'] if row['note'] else ''}")
 
 
@@ -356,7 +384,7 @@ def command_find(act: str, words: list) -> None:
     if not needles:
         sys.exit("Укажите фразу для поиска.")
     if act == "--all":
-        targets = [row["id"] for row in read_catalog() if act_path(row["id"])]
+        targets = [row["id"] for row in read_catalog() if act_source(row["id"])[1]]
         known = {row["code"] for row in read_catalog()}
         targets += [p.stem for p in sorted(CACHE_DIRECTORY.glob("*.md")) if p.stem not in known] if CACHE_DIRECTORY.exists() else []
     else:
