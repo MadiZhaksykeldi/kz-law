@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "kz-law",
+  "description": "Право Республики Казахстан по тексту актов: кодексы, законы, финансовый рынок и МФО",
+  "owner": {
+    "name": "MadiZhaksykeldi"
+  },
+  "plugins": [
+    {
+      "name": "kz-law",
+      "description": "Ответы и проверка документов по тексту законов РК: скрипт открывает нужную статью, ассистент цитирует её. Кодексы, ключевые законы, МФО и финансовый рынок; любой другой акт скачивается по коду adilet.",
+      "source": "./plugins/kz-law",
+      "category": "productivity"
+    }
+  ]
+}
