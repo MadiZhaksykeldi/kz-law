@@ -9,7 +9,8 @@
 
 Для каждого акта печатает: редакцию, статус на зеркале, полное название (сверить с каталогом),
 число статей и пропуски в нумерации. Пропуски надо просмотреть глазами: обычно это исключённые статьи.
-Строки каталога с пометкой «не в наборе» пропускаются.
+Строки каталога с пометкой «не в наборе» пропускаются. Акты, чей текст взят из prg.kz (tools/import_prg.py),
+перекачиваются с зеркала, только если их id названы явно.
 """
 import importlib.util
 import pathlib
@@ -61,6 +62,10 @@ def main(arguments: list) -> None:
     rows = [r for r in kzlaw.read_catalog() if not r["note"].startswith("не в наборе")]
     if ids:
         rows = [r for r in rows if r["id"] in ids]
+    else:
+        for row in [r for r in rows if from_prg(r)]:
+            print(f"{row['id']:20} {row['code']:12} текст из prg.kz, пропущен: обновить через import_prg.py или назвать id явно")
+        rows = [r for r in rows if not from_prg(r)]
     kzlaw.ACTS_DIRECTORY.mkdir(parents=True, exist_ok=True)
     downloaded_before = False
     for row in rows:
@@ -89,6 +94,11 @@ def main(arguments: list) -> None:
             print(f"{'':33} ! {line}")
 
 
+def from_prg(row: dict) -> bool:
+    path = kzlaw.ACTS_DIRECTORY / f"{row['id']}.md"
+    return path.exists() and "prg.kz" in kzlaw.header_fields(path).get("source", "")
+
+
 def freshness_rows() -> dict:
     """Код акта -> строка freshness.tsv."""
     rows = {}
@@ -108,6 +118,8 @@ def readme_table() -> str:
         warning = kzlaw.newer_redaction(fields)
         newest = re.search(r"редакция от (\d\d\.\d\d\.\d{4})", warning)
         check = f"есть новее: {newest.group(1)}" if newest else "совпадает"
+        if "prg.kz" in fields.get("source", ""):
+            check = "текст из prg.kz"
         freshness = freshness_rows().get(fields.get("code"), {})
         if not newest and freshness.get("same_as"):
             check += f" (в prg.kz датирована {freshness['newest']})"

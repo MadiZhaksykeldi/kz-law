@@ -245,18 +245,25 @@ def flat_acts() -> dict:
 
 
 def act_source(act: str) -> tuple:
-    """(где лежит: «набор» или «кэш», текст акта с шапкой) или (None, None)."""
+    """(где лежит: «набор» или «кэш», текст акта с шапкой) или (None, None).
+
+    Если акт есть и в кэше, и в наборе, берётся текст с более поздней редакцией; при равных — кэш.
+    """
     row = next((r for r in read_catalog() if r["id"] == act or r["code"] == act.upper()), None)
     code = row["code"] if row else act.upper()
+    found = []
     cached = CACHE_DIRECTORY / f"{code}.md"
     if cached.exists():
-        return "кэш", cached.read_text(encoding="utf-8")
+        found.append(("кэш", cached.read_text(encoding="utf-8")))
     if row and (ACTS_DIRECTORY / f"{row['id']}.md").exists():
-        return "набор", (ACTS_DIRECTORY / f"{row['id']}.md").read_text(encoding="utf-8")
-    bundled = flat_acts().get(row["id"] if row else code) or flat_acts().get(code)
-    if bundled:
-        return "набор", bundled
-    return None, None
+        found.append(("набор", (ACTS_DIRECTORY / f"{row['id']}.md").read_text(encoding="utf-8")))
+    else:
+        bundled = flat_acts().get(row["id"] if row else code) or flat_acts().get(code)
+        if bundled:
+            found.append(("набор", bundled))
+    if not found:
+        return None, None
+    return max(found, key=lambda item: date_key(text_fields(item[1]).get("redaction", "")))
 
 
 def text_fields(text: str) -> dict:
