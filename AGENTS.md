@@ -11,6 +11,8 @@ python3 plugins/kz-law/scripts/kzlaw.py find <акт|--all> <слова>
 python3 plugins/kz-law/scripts/kzlaw.py get --law <год> <номер> # скачать акт, которого нет в наборе
 ```
 
+Если клиент подключил MCP-сервер kz-law (`plugins/kz-law/scripts/kzlaw_mcp.py`), те же команды доступны как инструменты `kz_law_catalog`, `kz_law_article`, `kz_law_find`, `kz_law_get` и `kz_law_list`.
+
 Правила ответа и проверки документов — в `plugins/kz-law/skills/kz-law/SKILL.md`, карта тем для микрофинансовых организаций — в `plugins/kz-law/skills/kz-mfo/SKILL.md`. Прочитай нужный файл перед ответом.
 
 Коротко: открой статью через `art`, цитируй её дословно, назови редакцию акта, предупреди, если скрипт пишет «ВНИМАНИЕ: … есть редакция от …», и не выдавай ответ за юридическую консультацию.
