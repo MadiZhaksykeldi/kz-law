@@ -44,7 +44,20 @@ python3 $S list                            # what is available and which version
 
 ## ChatGPT, NotebookLM and other AIs
 
-**NotebookLM — free, can be shared with colleagues.** It answers only from the uploaded texts and links every answer to a paragraph of the source. Free plan: up to 50 sources per notebook and up to 500,000 words per source; the whole catalog fits.
+**No programming: your own NotebookLM notebook (free).** All you need is a Google account.
+
+1. On this page, click **Code → Download ZIP** and unpack the archive.
+2. At [notebooklm.google.com](https://notebooklm.google.com), create a notebook and upload all files from the `plugins/kz-law/acts` folder (50 files, one act per file; the free plan holds exactly 50 sources).
+3. Open the notebook's chat settings (Configure Chat), choose Custom and paste this text (it is in Russian, answers still come in the language of the question):
+
+   ```
+   Ты помощник по праву Республики Казахстан. Отвечай только по текстам источников. Структура ответа: вывод в 1–2 предложениях; норма — акт, статья, пункт и точная цитата; что делать. Если ответ зависит от фактов, назови их и ответь для каждого варианта. В конце укажи редакцию акта из начала источника и что это не юридическая консультация. Если в начале источника есть «ВНИМАНИЕ», скажи, что в тексте может не быть последних изменений, назови обе даты и предложи сверить норму на adilet.zan.kz или в prg.kz. Если нормы нет в источниках, так и скажи.
+   ```
+4. Ask your questions. To share the notebook, click "Share".
+
+Download the ZIP again every couple of months: the texts in the repository get updated.
+
+**NotebookLM with files built by a script.** NotebookLM answers only from the uploaded texts and links every answer to a paragraph of the source. The script adds the title, the version and a warning about a newer version to the top of each file. Free plan: up to 50 sources per notebook and up to 500,000 words per source; the whole catalog fits.
 
 1. Build the files: `python3 tools/build_notebooklm.py` (by default into `~/Documents/kz-law-notebooklm`).
 2. At notebooklm.google.com, create a notebook and add all files from `sources/` as sources: one act per file, each starting with its version and a warning if a newer version exists.
