@@ -108,8 +108,20 @@ def freshness_rows() -> dict:
     return rows
 
 
-def readme_table() -> str:
-    lines = ["| id | Акт | Редакция в тексте | Сверка с prg.kz |", "| --- | --- | --- | --- |"]
+WORDS = {
+    "ru": {"header": "| id | Акт | Редакция в тексте | Сверка с prg.kz |", "title": "title", "same": "совпадает",
+           "newer": "есть новее: {}", "prg": "текст из prg.kz", "dated": " (в prg.kz датирована {})", "amended": "; правки в ",
+           "none": "изменений не вносилось", "missing": "Есть в каталоге, текст скачивается командой `get <id>`: "},
+    "en": {"header": "| id | Act | Version in the text | Check against prg.kz |", "title": "title_en", "same": "up to date",
+           "newer": "newer version: {}", "prg": "text from prg.kz", "dated": " (dated {} in prg.kz)", "amended": "; amendments in ",
+           "none": "never amended", "missing": "In the catalog, download with `get <id>`: "},
+}
+READMES = {"ru": "README.md", "en": "README.en.md"}
+
+
+def readme_table(language: str = "ru") -> str:
+    words = WORDS[language]
+    lines = [words["header"], "| --- | --- | --- | --- |"]
     for row in kzlaw.read_catalog():
         path = kzlaw.ACTS_DIRECTORY / f"{row['id']}.md"
         if not path.exists():
@@ -117,31 +129,36 @@ def readme_table() -> str:
         fields = kzlaw.header_fields(path)
         warning = kzlaw.newer_redaction(fields)
         newest = re.search(r"редакция от (\d\d\.\d\d\.\d{4})", warning)
-        check = f"есть новее: {newest.group(1)}" if newest else "совпадает"
+        check = words["newer"].format(newest.group(1)) if newest else words["same"]
         if "prg.kz" in fields.get("source", ""):
-            check = "текст из prg.kz"
+            check = words["prg"]
         freshness = freshness_rows().get(fields.get("code"), {})
         if not newest and freshness.get("same_as"):
-            check += f" (в prg.kz датирована {freshness['newest']})"
+            check += words["dated"].format(freshness["newest"])
         if newest and freshness.get("amended_by"):
-            check += "; правки в " + ", ".join(f"`{a}`" for a in freshness["amended_by"].split(","))
-        lines.append(f"| `{row['id']}` | {row['title']} | {fields.get('redaction', '—')} | {check} |")
+            check += words["amended"] + ", ".join(f"`{a}`" for a in freshness["amended_by"].split(","))
+        redaction = fields.get("redaction", "—")
+        redaction = words["none"] if redaction == "изменений не вносилось" else redaction
+        lines.append(f"| `{row['id']}` | {row[words['title']] or row['title']} | {redaction} | {check} |")
     missing = [row["id"] for row in kzlaw.read_catalog() if not (kzlaw.ACTS_DIRECTORY / f"{row['id']}.md").exists()]
     if missing:
         lines.append("")
-        lines.append("Есть в каталоге, текст скачивается командой `get <id>`: " + ", ".join(f"`{m}`" for m in missing) + ".")
+        lines.append(words["missing"] + ", ".join(f"`{m}`" for m in missing) + ".")
     return "\n".join(lines)
 
 
 def update_readme() -> None:
-    readme = ROOT / "README.md"
-    text = readme.read_text(encoding="utf-8")
     start, end = "<!-- ACTS -->", "<!-- /ACTS -->"
-    if end not in text:
-        text = text.replace(start, f"{start}\n{end}")
-    head, rest = text.split(start, 1)
-    tail = rest.split(end, 1)[1]
-    readme.write_text(f"{head}{start}\n{readme_table()}\n{end}{tail}", encoding="utf-8")
+    for language, name in READMES.items():
+        readme = ROOT / name
+        if not readme.exists():
+            continue
+        text = readme.read_text(encoding="utf-8")
+        if end not in text:
+            text = text.replace(start, f"{start}\n{end}")
+        head, rest = text.split(start, 1)
+        tail = rest.split(end, 1)[1]
+        readme.write_text(f"{head}{start}\n{readme_table(language)}\n{end}{tail}", encoding="utf-8")
 
 
 if __name__ == "__main__":

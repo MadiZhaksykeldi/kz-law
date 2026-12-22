@@ -189,8 +189,9 @@ def read_catalog() -> list:
     rows = []
     for line in CATALOG_PATH.read_text(encoding="utf-8").splitlines()[1:]:
         if line.strip():
-            act_id, code, kind, title, keywords, note = (line.split("\t") + [""] * 6)[:6]
-            rows.append({"id": act_id, "code": code, "kind": kind, "title": title, "keywords": keywords, "note": note})
+            act_id, code, kind, title, keywords, note, title_en = (line.split("\t") + [""] * 7)[:7]
+            rows.append({"id": act_id, "code": code, "kind": kind, "title": title, "keywords": keywords, "note": note,
+                         "title_en": title_en})
     return rows
 
 
@@ -373,7 +374,7 @@ def command_catalog(words: list) -> None:
         sys.exit("Укажите слова для поиска, например: catalog микрокредит")
     hits = []
     for row in read_catalog():
-        haystack = f"{row['id']} {row['title']} {row['keywords']}".lower().replace("ё", "е")
+        haystack = f"{row['id']} {row['title']} {row['title_en']} {row['keywords']}".lower().replace("ё", "е")
         score = sum(stem in haystack for stem in stems)
         if score:
             hits.append((score, row))
