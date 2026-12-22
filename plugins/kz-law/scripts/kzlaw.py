@@ -208,15 +208,22 @@ def newer_redaction(fields: dict) -> str:
     """Предупреждение, если в справочной системе есть редакция новее, чем в тексте; иначе пустая строка.
 
     same_as — дата той же редакции на зеркале, если зеркало и справочная система датируют её по-разному.
+    amended_by — id изменяющих законов из каталога, где есть правки, которых нет в тексте.
     """
     if not FRESHNESS_PATH.exists():
         return ""
     for line in FRESHNESS_PATH.read_text(encoding="utf-8").splitlines()[1:]:
-        act_id, code, newest, checked_on, checked_with, same_as = (line.split("\t") + [""] * 6)[:6]
+        act_id, code, newest, checked_on, checked_with, same_as, amended_by = (line.split("\t") + [""] * 7)[:7]
         if code == fields.get("code") and date_key(same_as or newest) > date_key(fields.get("redaction", "")):
-            return (f"ВНИМАНИЕ: в тексте редакция {fields.get('redaction', '—')}, а в {checked_with} на {checked_on} "
-                    f"есть редакция от {newest}. Последних изменений в этом тексте нет: сверьте норму на adilet.zan.kz "
-                    f"или в {checked_with}, прежде чем на неё опираться.")
+            warning = (f"ВНИМАНИЕ: в тексте редакция {fields.get('redaction', '—')}, а в {checked_with} на {checked_on} "
+                       f"есть редакция от {newest}. Последних изменений в этом тексте нет")
+            titles = {row["id"]: row["title"] for row in read_catalog()}
+            amendments = [f"«{titles.get(a, a)}» ({a})" for a in amended_by.split(",") if a.strip()]
+            if amendments:
+                return (f"{warning}. Они есть в изменяющем законе {', '.join(amendments)}: найдите в нём пункт "
+                        f"об этом акте и примените правки к норме. Если правок к нужной статье там нет, сверьте норму на adilet.zan.kz "
+                        f"или в {checked_with}.")
+            return f"{warning}: сверьте норму на adilet.zan.kz или в {checked_with}, прежде чем на неё опираться."
     return ""
 
 

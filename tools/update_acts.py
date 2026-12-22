@@ -89,14 +89,13 @@ def main(arguments: list) -> None:
             print(f"{'':33} ! {line}")
 
 
-def same_as_dates() -> dict:
-    """Код акта -> дата редакции в prg.kz для актов, где зеркало датирует ту же редакцию иначе."""
-    dates = {}
+def freshness_rows() -> dict:
+    """Код акта -> строка freshness.tsv."""
+    rows = {}
     for line in kzlaw.FRESHNESS_PATH.read_text(encoding="utf-8").splitlines()[1:]:
-        act_id, code, newest, checked_on, checked_with, same_as = (line.split("\t") + [""] * 6)[:6]
-        if same_as:
-            dates[code] = newest
-    return dates
+        act_id, code, newest, checked_on, checked_with, same_as, amended_by = (line.split("\t") + [""] * 7)[:7]
+        rows[code] = {"newest": newest, "same_as": same_as, "amended_by": amended_by}
+    return rows
 
 
 def readme_table() -> str:
@@ -109,9 +108,11 @@ def readme_table() -> str:
         warning = kzlaw.newer_redaction(fields)
         newest = re.search(r"редакция от (\d\d\.\d\d\.\d{4})", warning)
         check = f"есть новее: {newest.group(1)}" if newest else "совпадает"
-        dated_otherwise = same_as_dates().get(fields.get("code"))
-        if not newest and dated_otherwise:
-            check += f" (в prg.kz датирована {dated_otherwise})"
+        freshness = freshness_rows().get(fields.get("code"), {})
+        if not newest and freshness.get("same_as"):
+            check += f" (в prg.kz датирована {freshness['newest']})"
+        if newest and freshness.get("amended_by"):
+            check += "; правки в " + ", ".join(f"`{a}`" for a in freshness["amended_by"].split(","))
         lines.append(f"| `{row['id']}` | {row['title']} | {fields.get('redaction', '—')} | {check} |")
     missing = [row["id"] for row in kzlaw.read_catalog() if not (kzlaw.ACTS_DIRECTORY / f"{row['id']}.md").exists()]
     if missing:
